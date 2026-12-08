@@ -1,0 +1,3 @@
+telemetry:
+  storage:
+    sqlite-path: ./data/telemetry.sqlite

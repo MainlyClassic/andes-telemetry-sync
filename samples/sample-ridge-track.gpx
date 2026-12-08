@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="andes-telemetry-sync"
+     xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>Sample Mountain Ridge</name>
+    <time>2026-01-15T08:00:00Z</time>
+  </metadata>
+  <trk>
+    <name>Sample Mountain Ridge</name>
+    <trkseg>
+      <trkpt lat="-32.8900" lon="-68.8400">
+        <ele>1200.0</ele>
+        <time>2026-01-15T08:00:00Z</time>
+      </trkpt>
+      <trkpt lat="-32.8902" lon="-68.8401">
+        <ele>1205.5</ele>
+        <time>2026-01-15T08:00:15Z</time>
+      </trkpt>
+      <!-- Anomalía de velocidad GPS (~11 km en 15s) -->
+      <trkpt lat="-32.9900" lon="-68.8401">
+        <ele>1208.0</ele>
+        <time>2026-01-15T08:00:30Z</time>
+      </trkpt>
+      <trkpt lat="-32.8904" lon="-68.8402">
+        <ele>1211.0</ele>
+        <time>2026-01-15T08:00:45Z</time>
+      </trkpt>
+      <!-- Anomalía de elevación (+450 m en 15s) -->
+      <trkpt lat="-32.8905" lon="-68.8403">
+        <ele>1661.0</ele>
+        <time>2026-01-15T08:01:00Z</time>
+      </trkpt>
+      <trkpt lat="-32.8906" lon="-68.8404">
+        <ele>1216.0</ele>
+        <time>2026-01-15T08:01:15Z</time>
+      </trkpt>
+    </trkseg>
+  </trk>
+</gpx>
