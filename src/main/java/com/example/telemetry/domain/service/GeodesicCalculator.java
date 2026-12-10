@@ -4,7 +4,9 @@ import com.example.telemetry.domain.model.GpxRoute;
 import com.example.telemetry.domain.model.TrackPoint;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
 
@@ -109,5 +111,92 @@ public final class GeodesicCalculator {
 
     public GpxRoute filterAnomalies(GpxRoute route) {
         return filterAnomalies(route, DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_VERTICAL_RATE_MPS);
+    }
+
+    /**
+     * Simplifica una ruta mediante el algoritmo Ramer-Douglas-Peucker iterativo
+     * preservando los extremos y los vértices cuya desviación perpendicular supere epsilonMeters.
+     */
+    public GpxRoute simplify(GpxRoute route, double epsilonMeters) {
+        Objects.requireNonNull(route, "Route must not be null");
+        if (!Double.isFinite(epsilonMeters) || epsilonMeters <= 0.0) {
+            throw new IllegalArgumentException("epsilonMeters must be positive and finite: " + epsilonMeters);
+        }
+
+        List<TrackPoint> pts = route.points();
+        int n = pts.size();
+        if (n < 3) {
+            return route;
+        }
+
+        boolean[] keep = new boolean[n];
+        keep[0] = true;
+        keep[n - 1] = true;
+
+        Deque<int[]> stack = new ArrayDeque<>();
+        stack.push(new int[]{0, n - 1});
+
+        while (!stack.isEmpty()) {
+            int[] range = stack.pop();
+            int start = range[0];
+            int end = range[1];
+
+            if (end - start < 2) {
+                continue;
+            }
+
+            TrackPoint segmentStart = pts.get(start);
+            TrackPoint segmentEnd = pts.get(end);
+
+            double maxDistance = -1.0;
+            int maxIndex = -1;
+
+            for (int i = start + 1; i < end; i++) {
+                double distance = perpendicularDistanceMeters(pts.get(i), segmentStart, segmentEnd);
+                if (distance > maxDistance) {
+                    maxDistance = distance;
+                    maxIndex = i;
+                }
+            }
+
+            if (maxDistance > epsilonMeters && maxIndex != -1) {
+                keep[maxIndex] = true;
+                stack.push(new int[]{start, maxIndex});
+                stack.push(new int[]{maxIndex, end});
+            }
+        }
+
+        List<TrackPoint> simplified = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            if (keep[i]) {
+                simplified.add(pts.get(i));
+            }
+        }
+
+        return new GpxRoute(route.id(), route.name(), simplified);
+    }
+
+    private double perpendicularDistanceMeters(TrackPoint point, TrackPoint lineStart, TrackPoint lineEnd) {
+        double refLatRad = Math.toRadians((lineStart.latitude() + lineEnd.latitude()) / 2.0);
+        double cosRefLat = Math.cos(refLatRad);
+
+        double bx = Math.toRadians(lineEnd.longitude() - lineStart.longitude()) * cosRefLat * EARTH_RADIUS_METERS;
+        double by = Math.toRadians(lineEnd.latitude() - lineStart.latitude()) * EARTH_RADIUS_METERS;
+
+        double px = Math.toRadians(point.longitude() - lineStart.longitude()) * cosRefLat * EARTH_RADIUS_METERS;
+        double py = Math.toRadians(point.latitude() - lineStart.latitude()) * EARTH_RADIUS_METERS;
+
+        double segmentLengthSq = (bx * bx) + (by * by);
+        if (segmentLengthSq == 0.0) {
+            return Math.hypot(px, py);
+        }
+
+        double projectionFactor = ((px * bx) + (py * by)) / segmentLengthSq;
+        double clampedT = Math.max(0.0, Math.min(1.0, projectionFactor));
+
+        double closestX = clampedT * bx;
+        double closestY = clampedT * by;
+
+        return Math.hypot(px - closestX, py - closestY);
     }
 }
