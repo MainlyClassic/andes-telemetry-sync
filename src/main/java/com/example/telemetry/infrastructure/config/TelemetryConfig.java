@@ -3,8 +3,10 @@ package com.example.telemetry.infrastructure.config;
 import com.example.telemetry.application.usecase.IngestGpxRouteUseCase;
 import com.example.telemetry.domain.port.in.IngestGpxRoutePort;
 import com.example.telemetry.domain.port.out.GpxParser;
+import com.example.telemetry.domain.port.out.RouteExporter;
 import com.example.telemetry.domain.port.out.RouteRepository;
 import com.example.telemetry.domain.service.GeodesicCalculator;
+import com.example.telemetry.infrastructure.adapter.out.geojson.GeoJsonRouteExporter;
 import com.example.telemetry.infrastructure.adapter.out.gpx.DeterministicGpxParser;
 import com.example.telemetry.infrastructure.adapter.out.persistence.SqliteRouteRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,6 +51,11 @@ public class TelemetryConfig {
     @Bean
     public RouteRepository routeRepository(DataSource telemetryDataSource) {
         return new SqliteRouteRepository(telemetryDataSource);
+    }
+
+    @Bean
+    public RouteExporter routeExporter() {
+        return new GeoJsonRouteExporter();
     }
 
     @Bean
