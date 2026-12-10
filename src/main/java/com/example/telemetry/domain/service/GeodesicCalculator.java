@@ -1,6 +1,10 @@
 package com.example.telemetry.domain.service;
 
+import com.example.telemetry.domain.model.ActivityProfile;
+import com.example.telemetry.domain.model.AnomalyReason;
+import com.example.telemetry.domain.model.FilterReport;
 import com.example.telemetry.domain.model.GpxRoute;
+import com.example.telemetry.domain.model.PointAnomaly;
 import com.example.telemetry.domain.model.TrackPoint;
 
 import java.time.Duration;
@@ -14,9 +18,9 @@ public final class GeodesicCalculator {
 
     private static final double EARTH_RADIUS_METERS = 6_371_000.0;
 
-    // Umbrales por defecto para actividad outdoor / ciclismo de montaña
-    public static final double DEFAULT_MAX_SPEED_MPS = 35.0;          // 126 km/h
-    public static final double DEFAULT_MAX_VERTICAL_RATE_MPS = 5.0;   // 5 m/s de cambio vertical sostenido
+    // Umbrales por defecto equivalentes a ActivityProfile.CYCLING
+    public static final double DEFAULT_MAX_SPEED_MPS = ActivityProfile.CYCLING.maxSpeedMps();
+    public static final double DEFAULT_MAX_VERTICAL_RATE_MPS = ActivityProfile.CYCLING.maxVerticalRateMps();
 
     public double haversineDistanceMeters(TrackPoint p1, TrackPoint p2) {
         Objects.requireNonNull(p1, "First track point must not be null");
@@ -65,10 +69,16 @@ public final class GeodesicCalculator {
     }
 
     /**
-     * Filtra anomalías de velocidad horizontal, tasa vertical y timestamps no crecientes
-     * comparando cada punto candidato contra el último punto válido aceptado.
+     * Filtra anomalías de marca de tiempo, velocidad horizontal y tasa vertical,
+     * devolviendo tanto la ruta depurada como el diagnóstico estructurado de cada punto descartado.
      */
-    public GpxRoute filterAnomalies(GpxRoute route, double maxSpeedMps, double maxVerticalRateMps) {
+    public FilterReport filterWithReport(GpxRoute route, ActivityProfile profile) {
+        Objects.requireNonNull(route, "Route must not be null");
+        Objects.requireNonNull(profile, "ActivityProfile must not be null");
+        return filterWithReport(route, profile.maxSpeedMps(), profile.maxVerticalRateMps());
+    }
+
+    public FilterReport filterWithReport(GpxRoute route, double maxSpeedMps, double maxVerticalRateMps) {
         Objects.requireNonNull(route, "Route must not be null");
         if (!Double.isFinite(maxSpeedMps) || maxSpeedMps <= 0.0) {
             throw new IllegalArgumentException("maxSpeedMps must be positive and finite");
@@ -79,10 +89,12 @@ public final class GeodesicCalculator {
 
         List<TrackPoint> pts = route.points();
         if (pts.size() < 2) {
-            return route;
+            return new FilterReport(route, List.of());
         }
 
         List<TrackPoint> validPoints = new ArrayList<>(pts.size());
+        List<PointAnomaly> anomalies = new ArrayList<>();
+
         TrackPoint lastValid = pts.get(0);
         validPoints.add(lastValid);
 
@@ -90,27 +102,63 @@ public final class GeodesicCalculator {
             TrackPoint candidate = pts.get(i);
             long elapsedMillis = Duration.between(lastValid.timestamp(), candidate.timestamp()).toMillis();
 
-            // Descarta timestamps duplicados o regresivos para evitar división por cero o desorden temporal
             if (elapsedMillis <= 0) {
+                double elapsedSeconds = elapsedMillis / 1000.0;
+                anomalies.add(new PointAnomaly(
+                        i,
+                        candidate,
+                        AnomalyReason.NON_MONOTONIC_TIMESTAMP,
+                        elapsedSeconds,
+                        0.0
+                ));
                 continue;
             }
 
             double elapsedSeconds = elapsedMillis / 1000.0;
             double horizontalDistance = haversineDistanceMeters(lastValid, candidate);
             double horizontalSpeed = horizontalDistance / elapsedSeconds;
-            double verticalRate = Math.abs(candidate.elevationMeters() - lastValid.elevationMeters()) / elapsedSeconds;
 
-            if (horizontalSpeed <= maxSpeedMps && verticalRate <= maxVerticalRateMps) {
-                validPoints.add(candidate);
-                lastValid = candidate;
+            if (horizontalSpeed > maxSpeedMps) {
+                anomalies.add(new PointAnomaly(
+                        i,
+                        candidate,
+                        AnomalyReason.SPEED_SPIKE,
+                        horizontalSpeed,
+                        maxSpeedMps
+                ));
+                continue;
             }
+
+            double verticalRate = Math.abs(candidate.elevationMeters() - lastValid.elevationMeters()) / elapsedSeconds;
+            if (verticalRate > maxVerticalRateMps) {
+                anomalies.add(new PointAnomaly(
+                        i,
+                        candidate,
+                        AnomalyReason.ELEVATION_SPIKE,
+                        verticalRate,
+                        maxVerticalRateMps
+                ));
+                continue;
+            }
+
+            validPoints.add(candidate);
+            lastValid = candidate;
         }
 
-        return new GpxRoute(route.id(), route.name(), validPoints);
+        GpxRoute cleanedRoute = new GpxRoute(route.id(), route.name(), validPoints);
+        return new FilterReport(cleanedRoute, anomalies);
+    }
+
+    public GpxRoute filterAnomalies(GpxRoute route, ActivityProfile profile) {
+        return filterWithReport(route, profile).cleanedRoute();
+    }
+
+    public GpxRoute filterAnomalies(GpxRoute route, double maxSpeedMps, double maxVerticalRateMps) {
+        return filterWithReport(route, maxSpeedMps, maxVerticalRateMps).cleanedRoute();
     }
 
     public GpxRoute filterAnomalies(GpxRoute route) {
-        return filterAnomalies(route, DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_VERTICAL_RATE_MPS);
+        return filterAnomalies(route, ActivityProfile.CYCLING);
     }
 
     /**
